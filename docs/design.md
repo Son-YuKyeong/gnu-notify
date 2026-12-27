@@ -29,7 +29,7 @@ item마다 title / link(`selectNttInfo.do?nttSn=...`) / pubDate.
 
 ## 동작
 - GitHub Actions cron `*/10 * * * *`로 `notify.py` 실행
-- `seen.json`(알림 보낸 nttSn 목록)과 비교 → 새 글이면 `https://ntfy.sh/<토픽>`에 POST (Title=게시판명, 본문=제목, Click=게시글 URL)
+- `seen.json`(`seeded` 게시판 목록 + 알림/기록된 nttSn)과 비교; 게시판별로 처음 보면 조용히 기록만; 실행당 최대 10건 → 새 글이면 `https://ntfy.sh/<토픽>`에 POST (Title=게시판명, 본문=제목, Click=게시글 URL)
 - `seen.json`을 레포에 커밋해 상태 유지
 - seen.json 없으면(첫 실행) 현재 글 전부 기록만 하고 알림 안 보냄
 - 토픽 이름은 GitHub Secret `NTFY_TOPIC` (추측 어려운 랜덤 문자열)

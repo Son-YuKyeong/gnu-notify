@@ -9,7 +9,6 @@ import os
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
-from html import unescape
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -33,8 +32,8 @@ def parse_feed(xml_text):
     root = ET.fromstring(xml_text.strip())
     items = []
     for it in root.iter("item"):
-        title = unescape((it.findtext("title") or "").strip())
-        link = unescape((it.findtext("link") or "").strip())
+        title = (it.findtext("title") or "").strip()
+        link = (it.findtext("link") or "").strip()
         ntt = parse_qs(urlparse(link).query).get("nttSn", [None])[0]
         if not ntt:
             continue
@@ -76,24 +75,43 @@ def send_ntfy(topic, board_name, item, opener=urllib.request.urlopen):
             raise OSError(f"ntfy HTTP {r.status}")
 
 
-def load_seen(path):
+MAX_SENDS_PER_RUN = 10  # 혹시 모를 알림 폭탄 방지
+
+
+class Result:
+    def __init__(self, sent, send_failures, fetched, total_boards):
+        self.sent = sent
+        self.send_failures = send_failures
+        self.fetched = fetched
+        self.total_boards = total_boards
+
+    @property
+    def ok(self):
+        """게시판을 하나도 못 가져왔거나 알림 전송이 실패하면 False (GitHub에서 빨간 X)."""
+        return self.fetched > 0 and self.send_failures == 0
+
+
+def load_state(path):
     p = Path(path)
     if not p.exists():
         return None
-    return set(json.loads(p.read_text(encoding="utf-8")))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    return {"seeded": set(data.get("seeded", [])), "seen": set(data.get("seen", []))}
 
 
-def save_seen(path, seen):
-    Path(path).write_text(json.dumps(sorted(seen, key=lambda s: (len(s), s)), indent=0) + "\n", encoding="utf-8")
+def save_state(path, state):
+    data = {
+        "seeded": sorted(state["seeded"]),
+        "seen": sorted(state["seen"], key=lambda s: (len(s), s)),
+    }
+    Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
 
 
-def run(state_path, fetch, send, boards=BOARDS):
-    """새 글을 찾아 send(board_name, item) 호출. 보낸 개수 반환."""
-    seen = load_seen(state_path)
-    first_run = seen is None
-    seen = seen or set()
-    sent = 0
-    fetched_any = False
+def run(state_path, fetch, send, boards=BOARDS, max_sends=MAX_SENDS_PER_RUN):
+    """새 글을 찾아 send(board_name, item) 호출. Result 반환."""
+    state = load_state(state_path) or {"seeded": set(), "seen": set()}
+    seen = state["seen"]
+    sent = send_failures = fetched = 0
     handled = set()  # 이번 실행에서 이미 처리한 글 (게시판 중복 방지)
 
     for board in boards:
@@ -102,31 +120,38 @@ def run(state_path, fetch, send, boards=BOARDS):
         except Exception as e:  # 한 게시판 실패해도 나머지는 계속
             print(f"[경고] {board['name']} 가져오기 실패: {e}", file=sys.stderr)
             continue
-        fetched_any = True
+        fetched += 1
+
+        if board["bbsId"] not in state["seeded"]:
+            # 처음 보는 게시판: 기존 글은 기록만 하고 알림 없음
+            seen.update(i["id"] for i in items)
+            state["seeded"].add(board["bbsId"])
+            print(f"{board['name']}: 기존 글 {len(items)}개 기록 (알림 없음)")
+            continue
+
         for item in items:
             if item["id"] in seen or item["id"] in handled:
                 continue
-            if first_run:
-                seen.add(item["id"])
-                continue
             if board["filter"] and not matches(item["title"]):
-                seen.add(item["id"])  # 관심 없는 글도 기록해 두어 다시 검사 안 함
                 continue
             handled.add(item["id"])
+            if sent >= max_sends:
+                seen.add(item["id"])  # 한도 초과분은 조용히 기록만
+                print(f"[한도 초과, 생략] {item['title']}", file=sys.stderr)
+                continue
             try:
                 send(board["name"], item)
             except Exception as e:  # 실패한 글은 다음 실행 때 재시도
+                send_failures += 1
                 print(f"[경고] 알림 실패 {item['id']}: {e}", file=sys.stderr)
                 continue
             seen.add(item["id"])
             sent += 1
             print(f"알림: [{board['name']}] {item['title']}")
 
-    if fetched_any:
-        save_seen(state_path, seen)
-    if first_run and fetched_any:
-        print(f"첫 실행: 기존 글 {len(seen)}개 기록 (알림 없음)")
-    return sent
+    if fetched:
+        save_state(state_path, state)
+    return Result(sent, send_failures, fetched, len(boards))
 
 
 def main():
@@ -141,8 +166,10 @@ def main():
     topic = os.environ.get("NTFY_TOPIC")
     if not topic:
         sys.exit("NTFY_TOPIC 환경변수가 필요합니다")
-    n = run(STATE_PATH, fetch_board, lambda b, i: send_ntfy(topic, b, i))
-    print(f"완료: 알림 {n}개")
+    r = run(STATE_PATH, fetch_board, lambda b, i: send_ntfy(topic, b, i))
+    print(f"완료: 알림 {r.sent}개, 게시판 {r.fetched}/{r.total_boards}개 확인, 전송 실패 {r.send_failures}개")
+    if not r.ok:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
