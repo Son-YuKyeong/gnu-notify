@@ -2,7 +2,7 @@ name: GNU 공지 알림
 
 on:
   schedule:
-    - cron: "7,37 * * * *"    # 30분마다 (비공개 저장소 무료 한도 2000분/월 안에 들어오도록)
+    - cron: "*/10 * * * *"   # 10분마다 (GitHub 사정으로 몇 분 늦을 수 있음)
   workflow_dispatch:          # Actions 탭에서 수동 실행 버튼
 
 permissions:
@@ -14,21 +14,17 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]   # 직접 운영하는 러너 (실행 시간 한도 없음)
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}   # 대기 중이던 실행도 최신 seen.json을 받도록
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: 새 공지 확인 및 알림
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python notify.py
+        run: python3 notify.py      # 러너에 설치된 python3 사용 (외부 패키지 불필요)
 
       - name: 기록 저장
         if: success() || failure()   # 일부 알림이 실패해도 보낸 기록은 저장
