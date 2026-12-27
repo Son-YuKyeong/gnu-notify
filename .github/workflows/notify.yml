@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   check:
-    runs-on: [self-hosted, linux]   # 직접 운영하는 러너 (실행 시간 한도 없음)
+    runs-on: ubuntu-latest   # GitHub 서버 (공개 저장소는 무료·무제한, PC 꺼져도 동작)
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
       - name: 새 공지 확인 및 알림
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: python3 notify.py      # 러너에 설치된 python3 사용 (외부 패키지 불필요)
+        run: python3 notify.py      # 기본 설치된 python3 사용 (외부 패키지 불필요)
 
       - name: 기록 저장
         if: success() || failure()   # 일부 알림이 실패해도 보낸 기록은 저장

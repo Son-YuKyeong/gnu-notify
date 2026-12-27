@@ -28,12 +28,12 @@ item마다 title / link(`selectNttInfo.do?nttSn=...`) / pubDate.
 제외 키워드: 학술대회
 
 ## 동작
-- GitHub Actions cron `*/10 * * * *`로 자체 호스팅 러너(`[self-hosted, linux]`, 비공개 저장소)에서 `notify.py` 실행
+- GitHub Actions cron `*/10 * * * *`로 GitHub 서버(`ubuntu-latest`, 공개 저장소)에서 `notify.py` 실행
 - `seen.json`(`seeded` 게시판 목록 + 알림/기록된 nttSn)과 비교; 게시판별로 처음 보면 조용히 기록만; 실행당 최대 10건 → 새 글이면 `https://ntfy.sh/<토픽>`에 POST (Title=게시판명, 본문=제목, Click=게시글 URL)
 - `seen.json`을 레포에 커밋해 상태 유지
 - seen.json 없으면(첫 실행) 현재 글 전부 기록만 하고 알림 안 보냄
 - 토픽 이름은 GitHub Secret `NTFY_TOPIC` (추측 어려운 랜덤 문자열)
 
 ## 남은 위험
-- 러너 컴퓨터가 꺼져 있으면 알림 없음 (켜지면 밀린 글 중 최대 10개만 알림, 나머지는 조용히 기록)
+- GitHub 서버(해외)에서 학교 사이트 접속이 막힐 수 있음 → 공개 전환 후 첫 실행으로 확인
 - GitHub cron은 수 분 지연될 수 있음
